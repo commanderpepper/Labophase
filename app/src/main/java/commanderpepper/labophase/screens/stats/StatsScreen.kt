@@ -213,7 +213,7 @@ fun StatsScreen(
                             modifier = Modifier.padding(bottom = 4.dp)
                         )
                     }
-                    items(statsUIState.leadersPlayerAgainst) { opponent ->
+                    items(statsUIState.leadersPlayerAgainst, key = { it.leader.cardId }, contentType = { "leader" }) { opponent ->
                         LeaderAgainstRow(opponent = opponent)
                     }
                 } else {
@@ -225,7 +225,7 @@ fun StatsScreen(
                             modifier = Modifier.padding(bottom = 4.dp)
                         )
                     }
-                    items(statsUIState.opponentStats) { stat ->
+                    items(statsUIState.opponentStats, key = { it.opponent.id }, contentType = { "opponent" }) { stat ->
                         OpponentStatRow(
                             stat = stat,
                             onEditOpponent = { dialogState = OpponentDialogState.Edit(stat.opponent) }
@@ -383,7 +383,7 @@ private fun LeadersAgainstPane(opponents: List<StatLeaderInfo>, modifier: Modifi
                 modifier = Modifier.padding(bottom = 4.dp)
             )
         }
-        items(opponents, key = { it.leader.cardId }) { LeaderAgainstRow(it) }
+        items(opponents, key = { it.leader.cardId }, contentType = { "leader" }) { LeaderAgainstRow(it) }
     }
 }
 
@@ -405,7 +405,7 @@ private fun OpponentsPane(
                 modifier = Modifier.padding(bottom = 4.dp)
             )
         }
-        items(opponentStats, key = { it.opponent.id }) { OpponentStatRow(it, onEditOpponent = { onEditOpponent(it.opponent) }) }
+        items(opponentStats, key = { it.opponent.id }, contentType = { "opponent" }) { OpponentStatRow(it, onEditOpponent = { onEditOpponent(it.opponent) }) }
     }
 }
 

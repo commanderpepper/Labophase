@@ -46,7 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -247,12 +247,12 @@ private fun EntryListContent(
                             Icon(
                                 imageVector = Icons.Default.ExpandMore,
                                 contentDescription = if (collapsed) stringResource(R.string.cd_expand) else stringResource(R.string.cd_collapse),
-                                modifier = Modifier.rotate(rotation)
+                                modifier = Modifier.graphicsLayer { rotationZ = rotation }
                             )
                         }
                     }
                     if (!isCollapsed) {
-                        items(groupEntries, key = { it.entryId }) { entry ->
+                        items(groupEntries, key = { it.entryId }, contentType = { "entry" }) { entry ->
                             EntryRow(
                                 entrySelectionUI = entry,
                                 onEntrySelect = onEntrySelect,
@@ -268,11 +268,13 @@ private fun EntryListContent(
     }
 }
 
+private val ENTRY_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
+
 @Composable
 fun EntryRow(entrySelectionUI: EntrySelectionUI, onEntrySelect: (Int) -> Unit, onEntryDelete: (Int) -> Unit, modifier: Modifier = Modifier) {
     val formattedDate = remember(entrySelectionUI.date) {
         entrySelectionUI.date?.let {
-            runCatching { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("MMM d, yyyy")) }
+            runCatching { LocalDate.parse(it).format(ENTRY_DATE_FORMATTER) }
                 .getOrDefault(it)
         }
     }
@@ -323,7 +325,7 @@ fun EntryRow(entrySelectionUI: EntrySelectionUI, onEntrySelect: (Int) -> Unit, o
                         Icon(
                             Icons.Default.ExpandMore,
                             contentDescription = if (punkRecordVisibility.value) stringResource(R.string.cd_collapse) else stringResource(R.string.cd_expand),
-                            modifier = Modifier.rotate(rotation)
+                            modifier = Modifier.graphicsLayer { rotationZ = rotation }
                         )
                     }
                     IconButton(onClick = { showDeleteDialog = true }) {

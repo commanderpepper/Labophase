@@ -94,8 +94,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import commanderpepper.labophase.R
@@ -309,7 +309,7 @@ fun RoundEntryScreen(
                             Icon(
                                 Icons.Default.ExpandMore,
                                 contentDescription = if (punkRecordVisible.value) stringResource(R.string.cd_hide) else stringResource(R.string.cd_show),
-                                modifier = Modifier.rotate(punkRecordRotation)
+                                modifier = Modifier.graphicsLayer { rotationZ = punkRecordRotation }
                             )
                         }
                         AnimatedVisibility(visible = punkRecordVisible.value) {
@@ -317,7 +317,7 @@ fun RoundEntryScreen(
                         }
                     }
                 }
-                items(rounds, key = { it.roundId }) { round ->
+                items(rounds, key = { it.roundId }, contentType = { "round" }) { round ->
                     RoundEntry(
                         round = round,
                         onEdit = { roundEditor = RoundEditorRequest(roundId = round.roundId, draft = round.toDraft()) }
@@ -340,6 +340,9 @@ fun RoundEntryScreen(
         } // WithSharedBorderAngle
     }
 }
+
+private val SHORT_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
+private val DATE_FIELD_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd, yyyy")
 
 val LocalBorderAngle = compositionLocalOf<State<Float>> { mutableStateOf(0f) }
 
@@ -368,14 +371,16 @@ fun Modifier.animatedBorder(
     val angleState = LocalBorderAngle.current
     return this
         .clip(shape)
-        .drawWithContent {
-            rotate(degrees = angleState.value) {
-                drawCircle(
-                    brush = Brush.sweepGradient(colors),
-                    radius = size.maxDimension
-                )
+        // The gradient is built once per size; only the rotation changes each frame
+        .drawWithCache {
+            val brush = Brush.sweepGradient(colors)
+            val radius = size.maxDimension
+            onDrawWithContent {
+                rotate(degrees = angleState.value) {
+                    drawCircle(brush = brush, radius = radius)
+                }
+                drawContent()
             }
-            drawContent()
         }
         .padding(borderWidth)
 }
@@ -420,7 +425,7 @@ fun LeaderPlayerInTournamentSelection(
     val wins = rounds.count { it.roundResult == RoundResult.Win }
     val losses = rounds.count { it.roundResult == RoundResult.Loss }
     val formattedDate = remember(date) {
-        runCatching { LocalDate.parse(date).format(DateTimeFormatter.ofPattern("MMM d, yyyy")) }
+        runCatching { LocalDate.parse(date).format(SHORT_DATE_FORMATTER) }
             .getOrDefault(date)
     }
     val nameLabel = title ?: leaderSelected.name
@@ -445,7 +450,7 @@ fun LeaderPlayerInTournamentSelection(
                 Icon(
                     Icons.Default.ExpandMore,
                     contentDescription = if (isExpanded.value) stringResource(R.string.cd_collapse) else stringResource(R.string.cd_expand),
-                    modifier = Modifier.rotate(rotation)
+                    modifier = Modifier.graphicsLayer { rotationZ = rotation }
                 )
             }
         )
@@ -473,7 +478,7 @@ private fun LeaderThumbnailRow(leaders: List<Leader>, onLeaderSelected: (Leader)
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(LEADER_CARD_SPACING)
     ) {
-        items(leaders, key = { it.cardId }) { leader ->
+        items(leaders, key = { it.cardId }, contentType = { "leader" }) { leader ->
             Column(
                 modifier = Modifier
                     .width(PICKER_THUMBNAIL_ITEM_WIDTH)
@@ -906,7 +911,7 @@ private fun EntryTitleField(title: String?, onTitleChanged: (String?) -> Unit) {
 private fun EntryDateField(date: String, onDateChanged: (String) -> Unit) {
     var showDialog by remember { mutableStateOf(false) }
     val parsedDate = remember(date) { runCatching { LocalDate.parse(date) }.getOrNull() }
-    val displayDate = parsedDate?.format(DateTimeFormatter.ofPattern("MMM dd, yyyy")) ?: date
+    val displayDate = parsedDate?.format(DATE_FIELD_FORMATTER) ?: date
 
     OutlinedTextField(
         value = displayDate,
