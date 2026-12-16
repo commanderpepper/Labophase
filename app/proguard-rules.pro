@@ -1,21 +1,18 @@
 # ── Kotlin Serialization ─────────────────────────────────────────────────────
 # Navigation route objects in Screen.kt are annotated with @Serializable.
-# The Navigation runtime encodes/decodes them via the compiler-generated
-# $serializer; keep the entire navigation package so R8 does not rename it.
+# kotlinx-serialization ships consumer rules that keep each route's
+# serializer() and INSTANCE, which is all Navigation needs; no package keep.
 -keepattributes *Annotation*, InnerClasses
--keep class commanderpepper.labophase.navigation.** { *; }
 
 # ── Room ──────────────────────────────────────────────────────────────────────
-# Room.databaseBuilder looks up the KSP-generated *_Impl class by name at
-# runtime — prevent R8 from renaming or stripping it.
--keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class *
--keep @androidx.room.Dao interface *
+# Room's runtime ships consumer rules that keep the KSP-generated *_Impl
+# classes it looks up by name; no manual Room rules needed.
 
 # ── Koin ──────────────────────────────────────────────────────────────────────
 # Koin 4.x resolves dependencies through reified inline functions whose type
 # references are baked in at compile time — no extra keep rules needed.
 
 # ── AboutLibraries ────────────────────────────────────────────────────────────
-# Prevent R8 resource shrinking from stripping the generated license JSON file.
--keep class com.mikepenz.aboutlibraries.** { *; }
+# The library ships its own consumer rules. The generated license JSON is kept
+# from resource shrinking by res/raw/keep.xml (class keep rules don't affect
+# resources).
