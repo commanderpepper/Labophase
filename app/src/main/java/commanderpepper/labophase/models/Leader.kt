@@ -182,6 +182,8 @@ sealed class Leader(
     object UAceNewgate : Leader(name = "U AceNewgate", cardName = "Ace & Newgate", sets = listOf(Set.ST22), cardId = "ST22-001", leaderColors = listOf(LeaderColor.Blue))
     object YLuffyST29 : Leader(name = "Y LuffyST29", cardName = "Monkey.D.Luffy", sets = listOf(Set.ST29), cardId = "ST29-001", leaderColors = listOf(LeaderColor.Yellow))
     object RGLuffyAce : Leader(name = "RG LuffyAce", cardName = "Luffy & Ace", sets = listOf(Set.ST30), cardId = "ST30-001", leaderColors = listOf(LeaderColor.Red, LeaderColor.Green))
+    object URLuffy : Leader(name = "UR Luffy", cardName = "Monkey.D.Luffy", sets = listOf(Set.ST37), cardId = "ST37-001", leaderColors = listOf(LeaderColor.Blue, LeaderColor.Red))
+    object UBCrocodile : Leader(name = "UB Crocodile", cardName = "Mr.0(Crocodile)", sets = listOf(Set.ST38), cardId = "ST38-001", leaderColors = listOf(LeaderColor.Blue, LeaderColor.Black))
 }
 
 sealed class Set(val name: String, val code: String, val number: Int, val blockNumber: Int) {
@@ -246,6 +248,8 @@ sealed class Set(val name: String, val code: String, val number: Int, val blockN
     object OP17 : Set(name = "The World's Strongest Warriors", code = "OP17", number = 59, blockNumber = 5)
     object EB05 : Set(name = "One Piece Heroines Edition vol.2", code = "EB05", number = 60, blockNumber = 5)
     object OP18 : Set(name = "The Dominance of God", code = "OP18", number = 61, blockNumber = 5)
+    object ST37 : Set(name = "The Desert Princess and the Pirates", code = "ST37", number = 62, blockNumber = 5)
+    object ST38 : Set(name = "Baroque Works", code = "ST38", number = 63, blockNumber = 5)
     object PROMOS : Set(name = "Promotional Cards", code = "PROMOS", number = 0, blockNumber = 0)
 }
 
@@ -406,7 +410,9 @@ val LEADERS_LIST = listOf(
     Leader.RLuffy,
     Leader.UAceNewgate,
     Leader.YLuffyST29,
-    Leader.RGLuffyAce
+    Leader.RGLuffyAce,
+    Leader.URLuffy,
+    Leader.UBCrocodile
 )
 
 val DEFAULT_PLAYER_LEADER: Leader = Leader.PBLuffy
