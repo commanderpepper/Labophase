@@ -60,7 +60,6 @@ class RoundEntryScreenTest {
                     title = title,
                     date = date,
                     locationId = locationId,
-                    transformEntry = {},
                     chooseLeader = {},
                     saveRound = { _, _ -> },
                     removeRound = {}
@@ -84,7 +83,6 @@ class RoundEntryScreenTest {
                     punkRecordEntry = "",
                     isLoading = true,
                     errorMessage = null,
-                    transformEntry = {},
                     chooseLeader = {},
                     saveRound = { _, _ -> },
                     removeRound = {}
@@ -107,7 +105,6 @@ class RoundEntryScreenTest {
                     punkRecordEntry = "",
                     isLoading = false,
                     errorMessage = "Something went wrong",
-                    transformEntry = {},
                     chooseLeader = {},
                     saveRound = { _, _ -> },
                     removeRound = {}
@@ -122,10 +119,10 @@ class RoundEntryScreenTest {
     // region — Buttons / Navigation
 
     @Test
-    fun idleState_showsSavePunkRecordAndNewRoundButtons() {
+    fun idleState_showsNewRoundButtonAndNoSaveButton() {
         setIdleContent()
-        composeTestRule.onNodeWithText("Save punk record entry").assertIsDisplayed()
         composeTestRule.onNodeWithText("New round").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Save punk record entry").assertDoesNotExist()
     }
 
     @Test
@@ -210,7 +207,6 @@ class RoundEntryScreenTest {
                     punkRecordEntry = "",
                     isLoading = false,
                     errorMessage = null,
-                    transformEntry = {},
                     chooseLeader = {},
                     saveRound = saveRound,
                     removeRound = removeRound

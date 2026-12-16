@@ -28,7 +28,6 @@
     <string name="dialog_delete_entry_body">Are you sure you want to delete this entry? This action cannot be undone.</string>
 
     <!-- RoundEntryScreen -->
-    <string name="btn_save_punk_record">Save punk record entry</string>
     <string name="btn_new_round">New round</string>
     <string name="title_edit_round">Edit round</string>
     <string name="cd_edit_round">Edit round</string>

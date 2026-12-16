@@ -8,8 +8,6 @@ import commanderpepper.labophase.logic.LeaderOrderDecider
 import commanderpepper.labophase.logic.PunkRecordCreator
 import commanderpepper.labophase.models.Leader
 import commanderpepper.labophase.models.Round
-import commanderpepper.labophase.models.RoundResult
-import commanderpepper.labophase.models.TurnOrder
 import commanderpepper.labophase.models.DEFAULT_META
 import commanderpepper.labophase.models.DEFAULT_PLAYER_LEADER
 import commanderpepper.labophase.models.LOCATIONS_LIST
@@ -19,8 +17,14 @@ import java.time.LocalDate
 import commanderpepper.labophase.screens.roundentry.models.RoundDraft
 import commanderpepper.labophase.screens.roundentry.models.RoundEntryUIState
 import commanderpepper.labophase.screens.roundentry.models.RoundUI
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,9 +45,19 @@ class RoundEntryViewModelImpl(
 
     private var roundId: Int = 0
     private var roundsMap: Map<Int, Round> = emptyMap()
-    private val isSaving = AtomicBoolean(false)
+
+    // Autosave: each change asks for a save; one collector writes them in order.
+    // While a save runs, further requests collapse into one, and that save reads the
+    // newest state, so the last change always wins and a new entry is inserted once.
+    private val saveRequests = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    // Title saves wait for typing to pause; this is the pending wait, if any
+    private var pendingTitleSave: Job? = null
 
     private val TAG = "RoundEntryViewModelImpl"
+    private val TITLE_SAVE_DELAY_MS = 500L
     private var savedEntryId: Int? = null
 
     private val _uiState = MutableStateFlow(RoundEntryUIState(isLoading = true))
@@ -51,8 +65,14 @@ class RoundEntryViewModelImpl(
 
     init {
         viewModelScope.launch {
+            saveRequests.collect { persist() }
+        }
+
+        viewModelScope.launch {
             opponentRepository.getOpponents().collect { opponents ->
+                // Opponent nicknames appear in the Punk Record, so rebuild it too
                 _uiState.update { it.copy(opponentList = opponents) }
+                refreshPunkRecord()
             }
         }
 
@@ -112,6 +132,7 @@ class RoundEntryViewModelImpl(
                             errorMessage = null
                         )
                     }
+                    refreshPunkRecord()
                 } catch (e: Exception) {
                     _uiState.update { it.copy(isLoading = false, errorMessage = "Something went wrong") }
                 }
@@ -119,88 +140,62 @@ class RoundEntryViewModelImpl(
         }
     }
 
-    override fun addNewRound() {
-        val round = Round(roundId = roundId++, roundNumber = 1)
-        roundsMap = roundsMap + (round.roundId to round)
-        _uiState.update { it.copy(rounds = roundsMap.values.map { r -> r.toRoundUI() }) }
+    /** Asks for a save now. Cancels a pending title save, since this one includes the title. */
+    private fun requestSave() {
+        pendingTitleSave?.cancel()
+        pendingTitleSave = null
+        refreshPunkRecord()
+        saveRequests.tryEmit(Unit)
     }
 
-    override fun transformEntry() {
-        if (!isSaving.compareAndSet(false, true)) return
-        val leader = _uiState.value.leaderSelected
+    private suspend fun persist() {
+        val state = _uiState.value
         val rounds = roundsMap.values.toList()
-        val prLocation = locationById(_uiState.value.locationId)?.punkRecordAbbreviation ?: "other"
-        _uiState.update { it.copy(punkRecordEntry = punkRecordCreator.createForRoundEntry(prLocation, leader, rounds, it.opponentList)) }
-        viewModelScope.launch {
-            try {
-                saveEntry(leader, rounds)
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Failed to save entry")
-                _uiState.update { it.copy(errorMessage = "Failed to save entry") }
-            } finally {
-                isSaving.set(false)
+        try {
+            val effectiveEntryId = entryId ?: savedEntryId
+            if (effectiveEntryId == null) {
+                savedEntryId = entryRepository.saveEntry(
+                    leader = state.leaderSelected,
+                    rounds = rounds,
+                    title = state.title,
+                    locationId = state.locationId,
+                    metaId = state.metaId,
+                    date = state.date
+                )
+            } else {
+                entryRepository.updateEntry(
+                    entryId = effectiveEntryId,
+                    leader = state.leaderSelected,
+                    rounds = rounds,
+                    title = state.title,
+                    locationId = state.locationId,
+                    metaId = state.metaId,
+                    date = state.date
+                )
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Failed to save entry")
+            _uiState.update { it.copy(errorMessage = "Failed to save entry") }
         }
     }
 
-    private suspend fun saveEntry(leader: Leader, rounds: List<Round>) {
-        val state = _uiState.value
-        val effectiveEntryId = entryId ?: savedEntryId
-        if (effectiveEntryId == null) {
-            savedEntryId = entryRepository.saveEntry(
-                leader = leader,
-                rounds = rounds,
-                title = state.title,
-                locationId = state.locationId,
-                metaId = state.metaId,
-                date = state.date
-            )
-        } else {
-            entryRepository.updateEntry(
-                entryId = effectiveEntryId,
-                leader = leader,
-                rounds = rounds,
-                title = state.title,
-                locationId = state.locationId,
-                metaId = state.metaId,
-                date = state.date
-            )
+    /** The Punk Record follows the entry; it stays empty until there is a round to report. */
+    private fun refreshPunkRecord() {
+        val rounds = roundsMap.values.toList()
+        _uiState.update { state ->
+            val punkRecord = if (rounds.isEmpty()) "" else {
+                val prLocation = locationById(state.locationId)?.punkRecordAbbreviation ?: "other"
+                punkRecordCreator.createForRoundEntry(prLocation, state.leaderSelected, rounds, state.opponentList)
+            }
+            state.copy(punkRecordEntry = punkRecord)
         }
     }
 
     override fun chooseLeader(leader: Leader) {
         _uiState.update { it.copy(leaderSelected = leader) }
-    }
-
-    private fun updateRound(roundId: Int, update: (Round) -> Round) {
-        val roundToUpdate = roundsMap[roundId] ?: return
-        roundsMap = roundsMap + (roundId to update(roundToUpdate))
-        _uiState.update { it.copy(rounds = roundsMap.values.map { r -> r.toRoundUI() }) }
-    }
-
-    override fun roundLeaderSelect(roundId: Int, leader: Leader) {
-        updateRound(roundId) { it.copy(leader = leader) }
-    }
-
-    override fun roundTurnOrderSelect(roundId: Int, turnOrder: TurnOrder) {
-        updateRound(roundId) { it.copy(turnOrder = turnOrder) }
-    }
-
-    override fun roundResultSelect(roundId: Int, roundResult: RoundResult) {
-        updateRound(roundId) { it.copy(roundResult = roundResult) }
-    }
-
-    override fun roundDieRollSelect(roundId: Int, dieRoll: String?) {
-        updateRound(roundId) { it.copy(dieRoll = dieRoll) }
-    }
-
-    override fun roundOpponentSet(roundId: Int, opponentId: Int?) {
-        updateRound(roundId) { it.copy(opponentId = opponentId) }
-    }
-
-    override fun roundNotesSet(roundId: Int, notes: String) {
-        // Not trimmed here, so spaces typed between words survive; the repository trims on save
-        updateRound(roundId) { it.copy(notes = notes.takeIf { n -> n.isNotBlank() }) }
+        requestSave()
     }
 
     override fun saveRound(roundId: Int?, draft: RoundDraft) {
@@ -219,23 +214,35 @@ class RoundEntryViewModelImpl(
         // Replacing a key keeps its position, so an edited round stays where it was
         roundsMap = roundsMap + (id to round)
         _uiState.update { it.copy(rounds = roundsMap.values.map { r -> r.toRoundUI() }) }
+        requestSave()
     }
 
     override fun removeRound(roundId: Int) {
+        if (roundId !in roundsMap) return
         roundsMap = roundsMap.minus(roundId)
         _uiState.update { it.copy(rounds = roundsMap.values.map { r -> r.toRoundUI() }) }
+        requestSave()
     }
 
     override fun setTitle(title: String?) {
         _uiState.update { it.copy(title = title) }
+        // Save once typing pauses rather than on every keystroke
+        pendingTitleSave?.cancel()
+        pendingTitleSave = viewModelScope.launch {
+            delay(TITLE_SAVE_DELAY_MS)
+            pendingTitleSave = null
+            saveRequests.tryEmit(Unit)
+        }
     }
 
     override fun setLocationId(locationId: Int?) {
         _uiState.update { it.copy(locationId = locationId) }
+        requestSave()
     }
 
     override fun setMetaId(metaId: Int) {
         _uiState.update { it.copy(metaId = metaId) }
+        requestSave()
         viewModelScope.launch {
             withContext(ioDispatcher) {
                 try {
@@ -251,6 +258,17 @@ class RoundEntryViewModelImpl(
 
     override fun setDate(date: String) {
         _uiState.update { it.copy(date = date) }
+        requestSave()
+    }
+
+    override fun onCleared() {
+        // Leaving the screen with a title still waiting to save: save it now. viewModelScope is
+        // already cancelled here, so this runs in its own short-lived scope.
+        if (pendingTitleSave != null) {
+            pendingTitleSave = null
+            CoroutineScope(SupervisorJob() + ioDispatcher).launch { persist() }
+        }
+        super.onCleared()
     }
 
     private fun Round.toRoundUI() = RoundUI(

@@ -170,7 +170,6 @@ fun RoundEntryScreen(
         locationId = uiState.value.locationId,
         locationList = uiState.value.locationList,
         opponentList = uiState.value.opponentList,
-        transformEntry = roundEntryViewModel::transformEntry,
         chooseLeader = roundEntryViewModel::chooseLeader,
         saveRound = roundEntryViewModel::saveRound,
         removeRound = roundEntryViewModel::removeRound,
@@ -201,7 +200,6 @@ fun RoundEntryScreen(
     locationId: Int? = null,
     locationList: List<Location> = LOCATIONS_LIST,
     opponentList: List<Opponent> = emptyList(),
-    transformEntry: () -> Unit,
     chooseLeader: (Leader) -> Unit,
     saveRound: (Int?, RoundDraft) -> Unit,
     removeRound: (Int) -> Unit,
@@ -284,9 +282,9 @@ fun RoundEntryScreen(
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        Button(onClick = { transformEntry() }) { Text(stringResource(R.string.btn_save_punk_record)) }
+                        // Changes save automatically, so there's no save button
                         OutlinedButton(onClick = { roundEditor = RoundEditorRequest(roundId = null, draft = RoundDraft()) }) {
                             Text(stringResource(R.string.btn_new_round))
                         }
@@ -1132,7 +1130,6 @@ private fun PreviewRoundEntryScreen() {
             showingDieRoll = true,
             isLoading = false,
             errorMessage = null,
-            transformEntry = {},
             chooseLeader = {},
             saveRound = { _, _ -> },
             removeRound = {}
@@ -1154,7 +1151,6 @@ private fun PreviewRoundEntryScreenEmpty() {
             showingDieRoll = true,
             isLoading = false,
             errorMessage = null,
-            transformEntry = {},
             chooseLeader = {},
             saveRound = { _, _ -> },
             removeRound = {}
@@ -1175,7 +1171,6 @@ private fun PreviewRoundEntryScreenLoading() {
             punkRecordEntry = "",
             isLoading = true,
             errorMessage = null,
-            transformEntry = {},
             chooseLeader = {},
             saveRound = { _, _ -> },
             removeRound = {}
@@ -1196,7 +1191,6 @@ private fun PreviewRoundEntryScreenError() {
             punkRecordEntry = "",
             isLoading = false,
             errorMessage = "Something went wrong",
-            transformEntry = {},
             chooseLeader = {},
             saveRound = { _, _ -> },
             removeRound = {}

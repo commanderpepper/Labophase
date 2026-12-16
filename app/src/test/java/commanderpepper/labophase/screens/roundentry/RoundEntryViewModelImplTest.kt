@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -85,38 +86,6 @@ class RoundEntryViewModelImplTest {
     }
 
     @Test
-    fun `addNewRound adds one round`() = runTest {
-        val vm = createViewModel()
-
-        vm.addNewRound()
-
-        assertEquals(1, vm.uiState.value.rounds.size)
-    }
-
-    @Test
-    fun `addNewRound twice produces two rounds with distinct ids`() = runTest {
-        val vm = createViewModel()
-
-        vm.addNewRound()
-        vm.addNewRound()
-
-        val rounds = vm.uiState.value.rounds
-        assertEquals(2, rounds.size)
-        assertEquals(2, rounds.map { it.roundId }.toSet().size)
-    }
-
-    @Test
-    fun `new round has default Win result and First turn order`() = runTest {
-        val vm = createViewModel()
-
-        vm.addNewRound()
-
-        val round = vm.uiState.value.rounds.first()
-        assertEquals(RoundResult.Win, round.roundResult)
-        assertEquals(TurnOrder.First, round.turnOrder)
-    }
-
-    @Test
     fun `chooseLeader updates leaderSelected`() = runTest {
         val vm = createViewModel()
 
@@ -126,69 +95,10 @@ class RoundEntryViewModelImplTest {
     }
 
     @Test
-    fun `roundLeaderSelect updates the correct round leader`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-
-        vm.roundLeaderSelect(roundId, Leader.RShanks)
-
-        assertEquals(Leader.RShanks, vm.uiState.value.rounds.first().leader)
-    }
-
-    @Test
-    fun `roundResultSelect Win updates round result to Win`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-
-        vm.roundResultSelect(roundId, RoundResult.Win)
-
-        assertEquals(RoundResult.Win, vm.uiState.value.rounds.first().roundResult)
-    }
-
-    @Test
-    fun `roundResultSelect Loss updates round result to Loss`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-
-        vm.roundResultSelect(roundId, RoundResult.Loss)
-
-        assertEquals(RoundResult.Loss, vm.uiState.value.rounds.first().roundResult)
-        assertTrue(vm.uiState.value.rounds.first().summary.contains("L"))
-    }
-
-    @Test
-    fun `roundTurnOrderSelect Second updates turn order to Second`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-
-        vm.roundTurnOrderSelect(roundId, TurnOrder.Second)
-
-        assertEquals(TurnOrder.Second, vm.uiState.value.rounds.first().turnOrder)
-        assertTrue(vm.uiState.value.rounds.first().summary.contains("2"))
-    }
-
-    @Test
-    fun `roundTurnOrderSelect First updates turn order to First`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-        vm.roundTurnOrderSelect(roundId, TurnOrder.Second)
-
-        vm.roundTurnOrderSelect(roundId, TurnOrder.First)
-
-        assertEquals(TurnOrder.First, vm.uiState.value.rounds.first().turnOrder)
-        assertTrue(vm.uiState.value.rounds.first().summary.contains("1"))
-    }
-
-    @Test
     fun `removeRound removes the correct round`() = runTest {
         val vm = createViewModel()
-        vm.addNewRound()
-        vm.addNewRound()
+        vm.saveRound(null, RoundDraft())
+        vm.saveRound(null, RoundDraft())
         val roundIdToRemove = vm.uiState.value.rounds.first().roundId
 
         vm.removeRound(roundIdToRemove)
@@ -200,92 +110,225 @@ class RoundEntryViewModelImplTest {
     @Test
     fun `removeRound on non-existent id leaves list unchanged`() = runTest {
         val vm = createViewModel()
-        vm.addNewRound()
+        vm.saveRound(null, RoundDraft())
 
         vm.removeRound(999)
 
         assertEquals(1, vm.uiState.value.rounds.size)
     }
 
-    @Test
-    fun `transformEntry generates punk record starting with PR add`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
+    // region — Punk Record (kept up to date automatically)
 
-        vm.transformEntry()
+    @Test
+    fun `punk record starts with PR add once there is a round`() = runTest {
+        val vm = createViewModel()
+
+        vm.saveRound(null, RoundDraft())
 
         assertTrue(vm.uiState.value.punkRecordEntry.startsWith("!PR add"))
     }
 
     @Test
-    fun `transformEntry punk record third line is leader name`() = runTest {
+    fun `punk record third line is the player's leader`() = runTest {
         val vm = createViewModel()
+        vm.saveRound(null, RoundDraft())
+
         vm.chooseLeader(Leader.RShanks)
-        vm.addNewRound()
 
-        vm.transformEntry()
-
-        val lines = vm.uiState.value.punkRecordEntry.lines()
-        assertEquals(Leader.RShanks.name, lines[2])
+        assertEquals(Leader.RShanks.name, vm.uiState.value.punkRecordEntry.lines()[2])
     }
 
     @Test
-    fun `transformEntry saves new entry when entryId is -1`() = runTest {
-        val vm = createViewModel(entryId = null)
-        vm.addNewRound()
+    fun `punk record clears when the last round is removed`() = runTest {
+        val vm = createViewModel()
+        vm.saveRound(null, RoundDraft())
 
-        vm.transformEntry()
+        vm.removeRound(vm.uiState.value.rounds.single().roundId)
 
-        coVerify { entryRepository.saveEntry(any(), any(), any(), any(), any(), any()) }
+        assertTrue(vm.uiState.value.punkRecordEntry.isEmpty())
     }
 
     @Test
-    fun `transformEntry updates existing entry when entryId is set`() = runTest {
-        val existingEntry = EntryWithRounds(
-            entry = EntryEntity(id = 5, leaderCardId = Leader.UGLuffy.cardId),
-            rounds = emptyList()
+    fun `punk record is built when an existing entry with rounds loads`() = runTest {
+        coEvery { entryRepository.getEntryById(1) } returns EntryWithRounds(
+            entry = EntryEntity(id = 1, leaderCardId = Leader.UGLuffy.cardId),
+            rounds = listOf(
+                RoundEntity(
+                    entryId = 1, roundNumber = 1,
+                    leaderCardId = Leader.RShanks.cardId,
+                    roundResult = RoundResult.Win, turnOrder = TurnOrder.First
+                )
+            )
         )
-        coEvery { entryRepository.getEntryById(5) } returns existingEntry
 
-        val vm = createViewModel(entryId = 5)
+        val vm = createViewModel(entryId = 1)
         advanceUntilIdle()
 
-        vm.addNewRound()
-        vm.transformEntry()
+        assertTrue(vm.uiState.value.punkRecordEntry.startsWith("!PR add"))
+    }
 
-        coVerify { entryRepository.updateEntry(5, any(), any(), any(), any(), any(), any()) }
+    // endregion
+
+    // region — Autosave
+
+    private fun verifyNoSaves() {
+        coVerify(exactly = 0) { entryRepository.saveEntry(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { entryRepository.updateEntry(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
-    fun `transformEntry called twice on new entry creates once then updates`() = runTest {
+    fun `opening a new entry saves nothing`() = runTest {
+        createViewModel(entryId = null)
+        advanceUntilIdle()
+
+        verifyNoSaves()
+    }
+
+    @Test
+    fun `loading an existing entry saves nothing`() = runTest {
+        coEvery { entryRepository.getEntryById(5) } returns makeEntry()
+        createViewModel(entryId = 5)
+        advanceUntilIdle()
+
+        verifyNoSaves()
+    }
+
+    @Test
+    fun `first change on a new entry creates it`() = runTest {
+        val vm = createViewModel(entryId = null)
+        advanceUntilIdle()
+
+        vm.chooseLeader(Leader.RShanks)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            entryRepository.saveEntry(Leader.RShanks, emptyList(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `later changes on a new entry update it instead of creating another`() = runTest {
         val savedId = 42
         coEvery { entryRepository.saveEntry(any(), any(), any(), any(), any(), any()) } returns savedId
         val vm = createViewModel(entryId = null)
-        vm.addNewRound()
-
-        vm.transformEntry()
         advanceUntilIdle()
-        vm.transformEntry()
+
+        vm.chooseLeader(Leader.RShanks)
+        advanceUntilIdle()
+        vm.saveRound(null, RoundDraft())
+        advanceUntilIdle()
+        vm.setLocationId(Location.ChronosGamesAndGifts.id)
         advanceUntilIdle()
 
         coVerify(exactly = 1) { entryRepository.saveEntry(any(), any(), any(), any(), any(), any()) }
-        coVerify(exactly = 1) { entryRepository.updateEntry(savedId, any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 2) { entryRepository.updateEntry(savedId, any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
-    fun `round summary reflects leader name and result`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-        vm.roundLeaderSelect(roundId, Leader.RShanks)
-        vm.roundResultSelect(roundId, RoundResult.Win)
-        vm.roundTurnOrderSelect(roundId, TurnOrder.First)
+    fun `changes on an existing entry update it`() = runTest {
+        coEvery { entryRepository.getEntryById(5) } returns makeEntry()
+        val vm = createViewModel(entryId = 5)
+        advanceUntilIdle()
 
-        val summary = vm.uiState.value.rounds.first().summary
-        assertTrue(summary.contains(Leader.RShanks.name))
-        assertTrue(summary.contains("W"))
-        assertTrue(summary.contains("1"))
+        vm.saveRound(null, RoundDraft(leader = Leader.RShanks))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            entryRepository.updateEntry(5, any(), match { it.single().leader == Leader.RShanks }, any(), any(), any(), any())
+        }
+        coVerify(exactly = 0) { entryRepository.saveEntry(any(), any(), any(), any(), any(), any()) }
     }
+
+    @Test
+    fun `removing a round saves`() = runTest {
+        coEvery { entryRepository.getEntryById(5) } returns makeEntry()
+        val vm = createViewModel(entryId = 5)
+        advanceUntilIdle()
+        vm.saveRound(null, RoundDraft())
+        advanceUntilIdle()
+
+        vm.removeRound(vm.uiState.value.rounds.single().roundId)
+        advanceUntilIdle()
+
+        coVerify { entryRepository.updateEntry(5, any(), emptyList(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `removing an unknown round does not save`() = runTest {
+        val vm = createViewModel(entryId = null)
+        advanceUntilIdle()
+
+        vm.removeRound(999)
+        advanceUntilIdle()
+
+        verifyNoSaves()
+    }
+
+    @Test
+    fun `date, meta and location changes each save`() = runTest {
+        coEvery { entryRepository.getEntryById(5) } returns makeEntry()
+        val vm = createViewModel(entryId = 5)
+        advanceUntilIdle()
+
+        vm.setDate("2026-12-01")
+        advanceUntilIdle()
+        vm.setMetaId(Meta.OP16.id)
+        advanceUntilIdle()
+        vm.setLocationId(Location.ChronosGamesAndGifts.id)
+        advanceUntilIdle()
+
+        coVerify(exactly = 3) { entryRepository.updateEntry(5, any(), any(), any(), any(), any(), any()) }
+        coVerify {
+            entryRepository.updateEntry(5, any(), any(), any(), Location.ChronosGamesAndGifts.id, Meta.OP16.id, "2026-12-01")
+        }
+    }
+
+    @Test
+    fun `title saves only after typing pauses`() = runTest {
+        coEvery { entryRepository.getEntryById(5) } returns makeEntry()
+        val vm = createViewModel(entryId = 5)
+        advanceUntilIdle()
+
+        vm.setTitle("S")
+        advanceTimeBy(300)
+        vm.setTitle("Se")
+        advanceTimeBy(300)
+        vm.setTitle("Sea")
+        advanceTimeBy(499)
+        coVerify(exactly = 0) { entryRepository.updateEntry(any(), any(), any(), any(), any(), any(), any()) }
+
+        advanceTimeBy(2)
+
+        coVerify(exactly = 1) { entryRepository.updateEntry(5, any(), any(), "Sea", any(), any(), any()) }
+    }
+
+    @Test
+    fun `another change saves a pending title right away`() = runTest {
+        coEvery { entryRepository.getEntryById(5) } returns makeEntry()
+        val vm = createViewModel(entryId = 5)
+        advanceUntilIdle()
+
+        vm.setTitle("Regional")
+        vm.setLocationId(Location.ChronosGamesAndGifts.id)
+        advanceUntilIdle()
+
+        // One save covers both: the pending title save is cancelled, not repeated
+        coVerify(exactly = 1) { entryRepository.updateEntry(5, any(), any(), "Regional", any(), any(), any()) }
+    }
+
+    @Test
+    fun `a failed save shows an error`() = runTest {
+        coEvery { entryRepository.saveEntry(any(), any(), any(), any(), any(), any()) } throws RuntimeException("disk full")
+        val vm = createViewModel(entryId = null)
+        advanceUntilIdle()
+
+        vm.chooseLeader(Leader.RShanks)
+        advanceUntilIdle()
+
+        assertEquals("Failed to save entry", vm.uiState.value.errorMessage)
+    }
+
+    // endregion
 
     @Test
     fun `existing entry loads correct leader on init`() = runTest {
@@ -409,56 +452,22 @@ class RoundEntryViewModelImplTest {
     }
 
     @Test
-    fun `roundOpponentSet updates opponentId on correct round`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-
-        vm.roundOpponentSet(roundId, 6)
-
-        assertEquals(6, vm.uiState.value.rounds.first().opponentId)
-    }
-
-    @Test
-    fun `roundOpponentSet with null clears opponentId`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-        vm.roundOpponentSet(roundId, 6)
-
-        vm.roundOpponentSet(roundId, null)
-
-        assertNull(vm.uiState.value.rounds.first().opponentId)
-    }
-
-    @Test
-    fun `transformEntry punk record round line includes opponent nickname when set`() = runTest {
+    fun `punk record round line includes opponent nickname when set`() = runTest {
         every { opponentRepository.getOpponents() } returns flowOf(listOf(Opponent(6, "commanderpepper", "Pepper")))
         val vm = createViewModel()
         advanceUntilIdle()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-        vm.roundLeaderSelect(roundId, Leader.RShanks)
-        vm.roundResultSelect(roundId, RoundResult.Win)
-        vm.roundTurnOrderSelect(roundId, TurnOrder.First)
-        vm.roundOpponentSet(roundId, 6)
 
-        vm.transformEntry()
+        vm.saveRound(null, RoundDraft(leader = Leader.RShanks, opponentId = 6))
 
         val lines = vm.uiState.value.punkRecordEntry.lines()
         assertTrue(lines[3].endsWith("Pepper"))
     }
 
     @Test
-    fun `transformEntry punk record round line omits opponent when not set`() = runTest {
+    fun `punk record round line omits opponent when not set`() = runTest {
         val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-        vm.roundLeaderSelect(roundId, Leader.RShanks)
-        vm.roundResultSelect(roundId, RoundResult.Win)
-        vm.roundTurnOrderSelect(roundId, TurnOrder.First)
 
-        vm.transformEntry()
+        vm.saveRound(null, RoundDraft(leader = Leader.RShanks))
 
         val lines = vm.uiState.value.punkRecordEntry.lines()
         assertTrue(lines[3].endsWith("1st"))
@@ -518,56 +527,17 @@ class RoundEntryViewModelImplTest {
     @Test
     fun `new round has no notes`() = runTest {
         val vm = createViewModel()
-        vm.addNewRound()
+        vm.saveRound(null, RoundDraft())
 
         assertNull(vm.uiState.value.rounds.first().notes)
     }
 
     @Test
-    fun `roundNotesSet updates notes on the correct round`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        vm.addNewRound()
-        val secondId = vm.uiState.value.rounds[1].roundId
-
-        vm.roundNotesSet(secondId, "Mulliganed for Gum-Gum")
-
-        assertNull(vm.uiState.value.rounds[0].notes)
-        assertEquals("Mulliganed for Gum-Gum", vm.uiState.value.rounds[1].notes)
-    }
-
-    @Test
-    fun `roundNotesSet keeps spaces while typing`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-
-        vm.roundNotesSet(roundId, "Went second ")
-
-        assertEquals("Went second ", vm.uiState.value.rounds.first().notes)
-    }
-
-    @Test
-    fun `roundNotesSet with blank text clears notes`() = runTest {
-        val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-        vm.roundNotesSet(roundId, "Close game")
-
-        vm.roundNotesSet(roundId, "   ")
-
-        assertNull(vm.uiState.value.rounds.first().notes)
-    }
-
-    @Test
-    fun `transformEntry saves round notes`() = runTest {
+    fun `round notes are saved`() = runTest {
         val vm = createViewModel()
         advanceUntilIdle()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-        vm.roundNotesSet(roundId, "Opponent bricked")
 
-        vm.transformEntry()
+        vm.saveRound(null, RoundDraft(notes = "Opponent bricked"))
         advanceUntilIdle()
 
         coVerify {
@@ -576,14 +546,10 @@ class RoundEntryViewModelImplTest {
     }
 
     @Test
-    fun `transformEntry punk record does not include notes`() = runTest {
+    fun `punk record does not include notes`() = runTest {
         val vm = createViewModel()
-        vm.addNewRound()
-        val roundId = vm.uiState.value.rounds.first().roundId
-        vm.roundLeaderSelect(roundId, Leader.RShanks)
-        vm.roundNotesSet(roundId, "Secret note")
 
-        vm.transformEntry()
+        vm.saveRound(null, RoundDraft(leader = Leader.RShanks, notes = "Secret note"))
 
         assertTrue(vm.uiState.value.punkRecordEntry.isNotEmpty())
         assertTrue("Secret note" !in vm.uiState.value.punkRecordEntry)
